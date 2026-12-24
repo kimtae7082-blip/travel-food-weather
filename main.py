@@ -1,6 +1,7 @@
 """여행 한곳: HTML/CSS/JS + FastAPI + SQLite로 만든 로컬 시제품."""
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+import os
 import sqlite3
 from typing import Literal
 from datetime import date, datetime, timezone, timedelta
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 import providers
 
 ROOT = Path(__file__).resolve().parent
-DATABASE = ROOT / "travel.db"
+DATABASE = Path("/tmp/travel.db") if os.getenv("VERCEL") else ROOT / "travel.db"
 REGIONS = [
     ("서울", "성동", "서울숲", "공원·도심 산책"),
     ("부산", "수영", "광안리", "바다·야경"),
