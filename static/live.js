@@ -1,5 +1,12 @@
 const $ = s => document.querySelector(s);
-const state = { category: 'all', region: '강원', audience: 'family', q: '', mode: 'live', page: 1 };
+// 검색 결과·상세 정보·날씨. 첫 화면과 여행지 화면은 journey.js에 있습니다.
+const store = {
+  get(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장하지 못해도 화면은 동작합니다. */ } }
+};
+const art = (region, size='') => `/static/images/oil/${(REGIONS[region]||REGIONS[state.region]||REGIONS['강원']).code}${size}.webp`;
+const savedRegion = store.get('region', '강원');
+const state = { category: 'all', region: REGIONS[savedRegion] ? savedRegion : '강원', audience: 'family', q: '', mode: 'live', page: 1 };
 const labels = { stay: '머무는 곳', scenery: '풍경·산책', food: '음식점' };
 let requestNumber = 0, weatherNumber = 0, detailNumber = 0;
 function el(tag, cls, text) { const n = document.createElement(tag); if(cls) n.className=cls; if(text!==undefined) n.textContent=text; return n; }
@@ -15,7 +22,7 @@ function card(p) {
   function placeholder(message){
     picture.querySelector('img')?.remove(); picture.classList.add('photo-missing');
     picture.querySelector('.photo-placeholder')?.remove();
-    const fallback=el('img'); fallback.src='/static/landscape.svg'; fallback.alt='대체 풍경 일러스트 · 실제 장소 사진 아님'; picture.classList.add('photo-fallback'); picture.append(fallback,el('span','illustration-label','대체 일러스트 · 실제 장소 사진 아님')); 
+    const fallback=el('img'); fallback.src=art(p.region); fallback.alt='대체 풍경 일러스트 · 실제 장소 사진 아님'; picture.classList.add('photo-fallback'); picture.append(fallback,el('span','illustration-label','대체 일러스트 · 실제 장소 사진 아님')); 
   }
   if(!p.is_demo && photo?.status==='available' && photo.url){
     const image=el('img'); image.alt=`${p.name} · 제공기관 등록 사진 (촬영일 미제공)`;
@@ -35,6 +42,9 @@ function card(p) {
     attribution.append(el('span','',p.is_demo?'예시 데이터 · 직접 제작한 풍경 일러스트':`${photo?.caption||'사진 미등록'} · 풍경 일러스트로 대체`));
   }
   picture.append(el('span','category-badge',labels[p.category]));
+  const heart=el('button','heart');heart.type='button';heart.innerHTML='<svg aria-hidden="true"><use href="#i-heart"/></svg>';
+  const mark=()=>{const on=store.get('places',[]).some(s=>s.id===p.id&&s.name===p.name);heart.setAttribute('aria-pressed',String(on));heart.setAttribute('aria-label',`${p.name} ${on?'저장 취소':'저장'}`);return on;};
+  mark();heart.addEventListener('click',event=>{event.stopPropagation();const list=store.get('places',[]);store.set('places',mark()?list.filter(s=>!(s.id===p.id&&s.name===p.name)):[p,...list].slice(0,60));if(!mark()&&state.category==='saved')loadResults();});
   const body=el('div','card-body');
   body.append(el('p','card-location',`${p.region} · ${p.city}`),el('h3','',p.name),el('p','card-description',p.description),el('p','card-tags',p.tags.split('·').map(t=>`#${t.trim()}`).join(' ')));
   const bottom=el('div','card-bottom'), button=el('button','detail-button','상세 정보 ↗');
@@ -49,7 +59,7 @@ function card(p) {
     const more=el('button','outline-button stay-more','더보기');more.addEventListener('click',()=>stayMore(p));body.append(more);
     if(!p.is_demo){const booking=link('https://www.agoda.com/ko-kr/','예약하기 ↗');booking.className='outline-button stay-booking';booking.setAttribute('aria-label',`${p.name} 예약하기 · 아고다 새 창`);booking.title='아고다에서 숙소명·날짜·인원을 검색해 예약하세요';const actions=el('div','stay-booking-row');actions.append(booking);body.append(actions,el('p','booking-note','아고다에서 숙소명·날짜·인원을 입력해 주세요.'));}
   }
-  body.append(bottom); article.append(picture,attribution,body); return article;
+  body.append(bottom); article.append(picture,heart,attribution,body); return article;
 }
 function details(p) {
   if(p.category==='stay'){stayMore(p);return;}
@@ -99,7 +109,7 @@ async function stayMore(p){
       const list=el('ul','nearby-list');
       group.items.forEach(item=>{
         const li=el('li','nearby-item'), media=el('div','nearby-media'), info=el('div','nearby-info'), photo=item.photo;
-        function fallback(reason){media.replaceChildren();const image=el('img');image.src='/static/landscape.svg';image.alt='대체 일러스트 · 실제 장소 사진 아님';media.append(image,el('span','nearby-photo-note',`${reason||photo?.caption||'사진 미등록'} · 대체 일러스트`));}
+        function fallback(reason){media.replaceChildren();const image=el('img');image.src=art(p.region);image.alt='대체 일러스트 · 실제 장소 사진 아님';media.append(image,el('span','nearby-photo-note',`${reason||photo?.caption||'사진 미등록'} · 대체 일러스트`));}
         if(photo?.status==='available'&&photo.url){
           const image=el('img');image.src=photo.url;image.alt=`${item.name} 등록 사진 · 촬영일 미확인`;image.loading='lazy';image.referrerPolicy='no-referrer';
           let alternative=false;image.addEventListener('error',()=>{if(!alternative&&photo.alternate_url&&photo.alternate_url!==photo.url){alternative=true;image.src=photo.alternate_url;}else fallback('사진 연결 실패');});media.append(image);
@@ -131,13 +141,13 @@ async function loadWeather() {
   try {
     const response=await fetch(`/api/weather?region=${encodeURIComponent(state.region)}`); if(!response.ok) throw new Error();
     const w=await response.json(); if(request!==weatherNumber)return;
-    $('#weather-region').textContent=w.city?`${w.city} · ${w.region} 대표 지점`:'지역을 선택해 주세요';
-    $('#temperature').textContent=w.temperature==null?'—':String(w.temperature);
+    $('#weather-region').textContent=w.city?(w.city===w.region?w.city:`${w.city}, ${w.region}`):'지역을 선택해 주세요';
+    $('#temperature').textContent=w.temperature==null?'—':String(Math.round(w.temperature));
     $('#weather-status').textContent=w.status==='live'?'OpenWeather 현재 날씨':w.status==='needs_key'?'API 키 등록 필요':w.status==='select_region'?'지역 선택 필요':'연결 실패';
-    $('#weather-description').textContent=w.message;
+    $('#weather-description').textContent=w.status==='live'?w.message:w.status==='select_region'?'지역 선택':'날씨 연결 안 됨';if(w.status!=='live')$('#weather-fetch').textContent=w.message;
     $('#weather-time').textContent=`데이터 기준: ${w.valid_at?.replace('T',' ')||'미제공'} (한국 시간)`;
-    $('#weather-fetch').textContent=w.fetched_at?`조회: ${w.fetched_at.replace('T',' ')} · 10분 캐시`:'';
-  } catch {if(request!==weatherNumber)return;$('#weather-status').textContent='연결 실패';$('#weather-description').textContent='날씨를 가져오지 못했어요. 장소 검색은 계속 이용할 수 있습니다.';}
+    $('#weather-fetch').textContent=w.fetched_at?`조회: ${w.fetched_at.replace('T',' ')} · 10분 캐시`:$('#weather-fetch').textContent;
+  } catch {if(request!==weatherNumber)return;$('#weather-status').textContent='연결 실패';$('#weather-description').textContent='날씨 연결 안 됨';}
 }
 async function loadResults() {
   const request=++requestNumber; $('#cards').setAttribute('aria-busy','true'); $('#error').hidden=true;
@@ -146,6 +156,12 @@ async function loadResults() {
   $('#result-region').textContent=`${state.region==='전체'?'전국':state.region} · ${state.audience==='family'?'가족여행':'개인여행'}`;
   $('#tip-title').textContent=state.audience==='family'?'함께라서 더 편안하게':'혼자라서 더 자유롭게';
   $('#tip-text').textContent=state.audience==='family'?'가족 객실·유아 의자·보행 편의는 별도 확인이 필요합니다. 검색 결과를 가족 적합성 순으로 정렬하지 않습니다.':'1인 주문·개별 욕실·대중교통은 별도 확인이 필요합니다. 검색 결과를 개인 적합성 순으로 정렬하지 않습니다.';
+  if(state.category==='saved'){
+    const list=store.get('places',[]);
+    $('#cards').replaceChildren(...list.map(card));$('#cards').setAttribute('aria-busy','false');$('#empty').hidden=list.length>0;$('#result-count').textContent=`${list.length}곳`;$('#page-number').textContent='';
+    $('#result-region').textContent='내가 저장한 장소';$('#data-note').textContent='이 브라우저에 저장된 목록입니다. 방문 전에 최신 정보를 다시 확인하세요.';
+    $('#empty-title').textContent='아직 저장한 곳이 없어요';$('#empty-message').textContent='장소 카드의 하트를 누르면 여기에 모입니다.';return;
+  }
   try {
     const response=await fetch(`/api/places?${new URLSearchParams(state)}`);if(!response.ok)throw new Error();
     const data=await response.json();if(request!==requestNumber)return;
@@ -159,13 +175,13 @@ async function loadResults() {
   } catch {if(request!==requestNumber)return;$('#cards').replaceChildren();$('#error').hidden=false;$('#error').textContent='정보를 불러오지 못했어요. 서버 실행 상태를 확인한 뒤 여행 검색을 다시 눌러 주세요.';}
   finally {if(request===requestNumber)$('#cards').setAttribute('aria-busy','false');}
 }
-$('#search-form').addEventListener('submit',e=>{e.preventDefault();state.region=$('#region').value;state.audience=new FormData(e.currentTarget).get('audience');state.q=$('#keyword').value;state.page=1;loadResults();loadWeather();});
-document.querySelectorAll('[data-category]').forEach(b=>b.addEventListener('click',()=>{state.category=b.dataset.category;state.page=1;document.querySelectorAll('[data-category]').forEach(n=>{n.classList.toggle('active',n===b);n.setAttribute('aria-pressed',String(n===b));});loadResults();}));
-document.querySelectorAll('[data-region]').forEach(b=>b.addEventListener('click',()=>{$('#region').value=b.dataset.region;$('#keyword').value='';$('#search-form').requestSubmit();}));
+$('#search-form').addEventListener('submit',e=>{e.preventDefault();state.region=$('#region').value;state.audience=new FormData(e.currentTarget).get('audience');state.q=$('#keyword').value;state.page=1;if(state.category==='saved')pickCategory('all');loadResults();loadWeather();dispatchEvent(new Event('regionpicked'));});
+function pickCategory(name){state.category=name;state.page=1;document.querySelectorAll('[data-category]').forEach(n=>{const on=n.dataset.category===name;n.classList.toggle('active',on);n.setAttribute('aria-pressed',String(on));});}
+document.querySelectorAll('[data-category]').forEach(b=>b.addEventListener('click',()=>{pickCategory(b.dataset.category);loadResults();}));
 $('#data-mode').addEventListener('change',()=>{state.mode=$('#data-mode').value;state.page=1;loadResults();});
 $('#next-page').addEventListener('click',()=>{state.page++;loadResults();});$('#previous-page').addEventListener('click',()=>{state.page--;loadResults();});
-$('#reset').addEventListener('click',()=>{state.category='all';state.region='전체';state.q='';state.page=1;$('#keyword').value='';$('#region').value='전체';document.querySelectorAll('[data-category]').forEach(b=>{b.classList.toggle('active',b.dataset.category==='all');b.setAttribute('aria-pressed',String(b.dataset.category==='all'));});loadResults();loadWeather();});
-$('.close').addEventListener('click',()=>$('#detail').close());$('.close-detail').addEventListener('click',()=>$('#detail').close());
+$('#reset').addEventListener('click',()=>{pickCategory('all');$('#keyword').value='';$('#search-form').requestSubmit();});
+document.querySelectorAll('.close').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));$('.close-detail').addEventListener('click',()=>$('#detail').close());
 async function initialize(){
   try{const response=await fetch('/api/regions');if(!response.ok)throw new Error();const data=await response.json();data.regions.forEach(r=>{const option=el('option','',r);option.value=r;$('#region').append(option);});$('#region').value=state.region;loadResults();loadWeather();}
   catch{$('#cards').replaceChildren();$('#error').hidden=false;$('#error').textContent='지역 목록을 불러오지 못했어요. 서버 실행 후 새로고침해 주세요.';$('#cards').setAttribute('aria-busy','false');}
