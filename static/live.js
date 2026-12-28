@@ -1,13 +1,16 @@
 const $ = s => document.querySelector(s);
-// 검색 결과·상세 정보·날씨. 첫 화면과 여행지 화면은 journey.js에 있습니다.
+// 검색 결과·상세 정보·날씨. 첫 화면·대시보드·화면 이동은 journey.js에 있습니다.
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장하지 못해도 화면은 동작합니다. */ } }
 };
-const art = (region, size='') => `/static/images/oil/${(REGIONS[region]||REGIONS[state.region]||REGIONS['강원']).code}${size}.webp`;
-const savedRegion = store.get('region', '강원');
-const state = { category: 'all', region: REGIONS[savedRegion] ? savedRegion : '강원', audience: 'family', q: '', mode: 'live', page: 1 };
+const art = (region, size='') => `/static/images/oil/${(REGIONS[region]||REGIONS[state.region]||REGIONS['대구']).code}${size}.webp`;
+const savedRegion = store.get('region', '대구');
+const state = { category: 'all', region: REGIONS[savedRegion] ? savedRegion : '대구', audience: 'family', q: '', mode: 'live', page: 1 };
 const labels = { stay: '머무는 곳', scenery: '풍경·산책', food: '음식점' };
+// 첫 화면에서 지역만 넘겨 볼 때는 조회하지 않고, 안으로 들어갈 때 한 번 조회합니다.
+let needLoad = true;
+function loadIfNeeded(){if(needLoad){needLoad=false;loadResults();loadWeather();}}
 let requestNumber = 0, weatherNumber = 0, detailNumber = 0;
 function el(tag, cls, text) { const n = document.createElement(tag); if(cls) n.className=cls; if(text!==undefined) n.textContent=text; return n; }
 function link(url, label) {
@@ -175,16 +178,15 @@ async function loadResults() {
   } catch {if(request!==requestNumber)return;$('#cards').replaceChildren();$('#error').hidden=false;$('#error').textContent='정보를 불러오지 못했어요. 서버 실행 상태를 확인한 뒤 여행 검색을 다시 눌러 주세요.';}
   finally {if(request===requestNumber)$('#cards').setAttribute('aria-busy','false');}
 }
-$('#search-form').addEventListener('submit',e=>{e.preventDefault();state.region=$('#region').value;state.audience=new FormData(e.currentTarget).get('audience');state.q=$('#keyword').value;state.page=1;if(state.category==='saved')pickCategory('all');loadResults();loadWeather();dispatchEvent(new Event('regionpicked'));});
+$('#search-form').addEventListener('submit',e=>{e.preventDefault();state.region=$('#region').value;state.audience=new FormData(e.currentTarget).get('audience');state.q=$('#keyword').value;state.page=1;if(state.category==='saved')pickCategory('all');needLoad=false;loadResults();loadWeather();dispatchEvent(new Event('regionpicked'));});
 function pickCategory(name){state.category=name;state.page=1;document.querySelectorAll('[data-category]').forEach(n=>{const on=n.dataset.category===name;n.classList.toggle('active',on);n.setAttribute('aria-pressed',String(on));});}
 document.querySelectorAll('[data-category]').forEach(b=>b.addEventListener('click',()=>{pickCategory(b.dataset.category);loadResults();}));
 $('#data-mode').addEventListener('change',()=>{state.mode=$('#data-mode').value;state.page=1;loadResults();});
 $('#next-page').addEventListener('click',()=>{state.page++;loadResults();});$('#previous-page').addEventListener('click',()=>{state.page--;loadResults();});
 $('#reset').addEventListener('click',()=>{pickCategory('all');$('#keyword').value='';$('#search-form').requestSubmit();});
 document.querySelectorAll('.close').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));$('.close-detail').addEventListener('click',()=>$('#detail').close());
+Object.keys(REGIONS).forEach(r=>{const option=el('option','',r);option.value=r;$('#region').append(option);});$('#region').value=state.region;
 async function initialize(){
-  try{const response=await fetch('/api/regions');if(!response.ok)throw new Error();const data=await response.json();data.regions.forEach(r=>{const option=el('option','',r);option.value=r;$('#region').append(option);});$('#region').value=state.region;loadResults();loadWeather();}
-  catch{$('#cards').replaceChildren();$('#error').hidden=false;$('#error').textContent='지역 목록을 불러오지 못했어요. 서버 실행 후 새로고침해 주세요.';$('#cards').setAttribute('aria-busy','false');}
   try{const response=await fetch('/api/status');if(!response.ok)throw new Error();const s=await response.json();$('#service-status').textContent=`OpenWeather ${s.weather==='configured'?'키 등록됨':'키 필요'} · TourAPI ${s.places==='configured'?'키 등록됨':'키 필요'}`;}
   catch{$('#service-status').textContent='연결 상태 확인 실패';}
 }

@@ -1,5 +1,5 @@
 "use strict";
-/* 첫 화면(추천 여행지·일정·지도·소리)과 여행지 화면(입체 지도) */
+/* 첫 화면(입체 지도), 대시보드(추천 여행지·일정·지도·소리), 화면 이동 */
 const names = Object.keys(REGIONS);
 const useIcon = (id) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("aria-hidden", "true"); s.innerHTML = `<use href="#${id}"/>`; return s; };
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -18,19 +18,39 @@ async function swap(image, src, alt, token) {
   if (!calm) image.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: "ease-out" });
 }
 
-/* 지역을 고르면 첫 화면·여행지 화면·날씨·검색이 함께 바뀝니다. */
+/* ---------- 화면 이동: 주소 끝의 #이름으로 한 화면씩 보여 줍니다(뒤로 가기도 됩니다) ---------- */
+const VIEWS = ["destination", "home", "explore", "guide"];
+const viewName = () => { const v = location.hash.slice(1); return VIEWS.includes(v) ? v : VIEWS[0]; };
+function showView(focus) {
+  const view = viewName(), section = $(`#${view}`);
+  document.body.dataset.view = view;
+  document.querySelectorAll('.rail a[href^="#"]:not(.logo)').forEach((a) => { const on = a.hash === `#${view}`; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  scrollTo({ top: 0, behavior: "instant" });
+  if (view === "home" || view === "explore") loadIfNeeded();
+  if (focus) section.querySelector("h1").focus({ preventScroll: true });
+}
+function openView(view) { if (viewName() === view && location.hash) showView(true); else location.hash = view; }
+
+/* 첫 화면에서 지역 넘겨 보기 */
+function browseRegion(name) {
+  state.region = name; state.q = ""; state.page = 1; needLoad = true;
+  $("#region").value = name; $("#keyword").value = ""; pickCategory("all");
+  drawRegion();
+}
+
+/* 지역을 고르면 모든 화면·날씨·검색이 함께 바뀝니다. */
 function chooseRegion(name, options = {}) {
   if (!REGIONS[name]) return;
   $("#region").value = name;
   $("#keyword").value = options.q || "";
   pickCategory(options.category || "all");
   $("#search-form").requestSubmit();
-  if (options.go) scrollTo_(options.go);
+  if (options.go) openView(options.go);
 }
 
 function drawRegion() {
-  const name = REGIONS[state.region] ? state.region : store.get("region", "강원");
-  const r = REGIONS[name] || REGIONS["강원"], token = ++drawToken;
+  const name = REGIONS[state.region] ? state.region : store.get("region", "대구");
+  const r = REGIONS[name] || REGIONS["대구"], token = ++drawToken;
   store.set("region", name);
   $("#hero-city").textContent = r.city;
   $("#hero-region").textContent = r.city === name ? "대한민국" : name;
@@ -52,7 +72,8 @@ function drawRegion() {
   // 여행지 화면
   $("#poster-title").textContent = r.en;
   $("#poster-title").setAttribute("aria-label", name);
-  $("#poster-sub").textContent = r.city === name ? name : `${name} · ${r.city}`;
+  $("#poster-region").value = name; $("#back-name").textContent = name;
+  $("#search-title").textContent = state.region === "전체" ? "어떤 여행을 떠나볼까요?" : `${name}, 어디부터 가볼까요?`;
   $("#poster-line").textContent = r.line;
   $("#poster-more").textContent = `${name}의 장소 찾아보기`;
   swap($("#poster-image"), `/static/images/poster/${r.code}.webp`, `찢어진 지도 위로 ${name}의 풍경이 솟아오른 입체 일러스트`, token);
@@ -60,7 +81,7 @@ function drawRegion() {
     const li = el("li"), b = el("button"); b.type = "button"; li.style.setProperty("--i", i);
     b.append(useIcon(`s-${icon}`), el("strong", "", title), el("span", "", note));
     b.setAttribute("aria-label", `${title}, ${note}. 장소 검색`);
-    b.addEventListener("click", () => chooseRegion(name, { q: q || title, go: "#explore" }));
+    b.addEventListener("click", () => chooseRegion(name, { q: q || title, go: "explore" }));
     li.append(b); return li;
   }));
   document.querySelectorAll("#korea-map path").forEach((p) => p.classList.toggle("on", p.dataset.code === r.code));
@@ -74,7 +95,7 @@ function drawCards() {
     image.src = `/static/images/oil/${r.code}-m.webp`; image.alt = ""; image.loading = "lazy"; pic.append(image);
     text.append(el("strong", "", r.city), el("small", "", r.city === name ? r.theme : `${name} · ${r.theme}`)); go.append(useIcon("i-next"));
     open.type = "button"; open.setAttribute("aria-label", `${r.city} 여행지 보기`); open.append(pic, text, go);
-    open.addEventListener("click", () => chooseRegion(name, { go: "#destination" }));
+    open.addEventListener("click", () => { browseRegion(name); openView("destination"); });
     box.append(open); return box;
   }));
 }
@@ -104,7 +125,7 @@ function drawTrip() {
   people.append(useIcon("i-people"), `${trip.people}명 · ${over ? "다녀온 여행" : days > 0 ? `D-${days}` : days === 0 ? "오늘 출발" : "여행 중"}`);
   text.append(el("strong", "", `${r.city} 여행`), date, people);
   const go = el("button", "round"); go.type = "button"; go.setAttribute("aria-label", `${r.city} 여행지 보기`); go.append(useIcon("i-next"));
-  go.addEventListener("click", () => chooseRegion(trip.region, { go: "#destination" }));
+  go.addEventListener("click", () => { browseRegion(trip.region); openView("destination"); });
   card.replaceChildren(image, text, go);
 }
 function setupTrip() {
@@ -112,7 +133,7 @@ function setupTrip() {
   $("#trip-region").append(...names.map((n) => { const o = el("option", "", `${REGIONS[n].city}${REGIONS[n].city === n ? "" : ` (${n})`}`); o.value = n; return o; }));
   $("#edit-trip").addEventListener("click", () => {
     const trip = store.get("trip", null);
-    $("#trip-region").value = trip?.region || (REGIONS[state.region] ? state.region : "강원");
+    $("#trip-region").value = trip?.region || (REGIONS[state.region] ? state.region : "대구");
     $("#trip-start").value = trip?.start || ""; $("#trip-end").value = trip?.end || ""; $("#trip-people").value = trip?.people || 2;
     $("#trip-start").min = today; $("#trip-end").min = $("#trip-start").value || today;
     if (trip && trip.start < today) $("#trip-start").min = trip.start;
@@ -138,9 +159,9 @@ async function setupMap() {
   document.querySelectorAll("#korea-map path").forEach((path) => {
     const name = names.find((n) => REGIONS[n].code === path.dataset.code);
     path.tabIndex = 0; path.setAttribute("role", "button"); path.setAttribute("aria-label", name);
-    const show = () => { $("#map-name").textContent = name; }, back = () => { $("#map-name").textContent = store.get("region", "강원"); };
+    const show = () => { $("#map-name").textContent = name; }, back = () => { $("#map-name").textContent = store.get("region", "대구"); };
     path.addEventListener("pointerenter", show); path.addEventListener("focus", show); path.addEventListener("pointerleave", back); path.addEventListener("blur", back);
-    const pick = () => chooseRegion(name, { go: "#destination" });
+    const pick = () => { browseRegion(name); openView("destination"); };
     path.addEventListener("click", pick);
     path.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick(); } });
   });
@@ -192,24 +213,26 @@ function setup() {
     event.preventDefault();
     const word = $("#quick-input").value.trim(); if (!word) return;
     const region = names.find((n) => n === word || REGIONS[n].city === word);
-    if (region) chooseRegion(region, { go: "#destination" });
-    else { $("#region").value = "전체"; $("#keyword").value = word; pickCategory("all"); $("#search-form").requestSubmit(); scrollTo_("#explore"); }
+    if (region) { browseRegion(region); openView("destination"); }
+    else { $("#region").value = "전체"; $("#keyword").value = word; pickCategory("all"); $("#search-form").requestSubmit(); openView("explore"); }
   });
-  document.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => { pickCategory(b.dataset.jump); loadResults(); scrollTo_("#explore"); }));
-  $("#open-saved").addEventListener("click", () => { pickCategory("saved"); loadResults(); scrollTo_("#explore"); });
+  document.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => { pickCategory(b.dataset.jump); needLoad = true; openView("explore"); }));
+  $("#open-saved").addEventListener("click", () => { pickCategory("saved"); needLoad = true; openView("explore"); });
   $("#all-regions").addEventListener("click", () => toggleAll(!showAll));
-  const turn = (step) => { const now = names.indexOf(store.get("region", "강원")); chooseRegion(names[(now + step + names.length) % names.length]); };
+  const turn = (step) => { const now = names.indexOf(store.get("region", "대구")); browseRegion(names[(now + step + names.length) % names.length]); };
   $("#poster-prev").addEventListener("click", () => turn(-1)); $("#poster-next").addEventListener("click", () => turn(1));
+  $("#poster-region").append(...names.map((n) => { const o = el("option", "", REGIONS[n].city === n ? n : `${n} · ${REGIONS[n].city}`); o.value = n; return o; }));
+  $("#poster-region").addEventListener("change", (event) => browseRegion(event.target.value));
+  $("#poster-more").addEventListener("click", () => chooseRegion(store.get("region", "대구"), { go: "explore" }));
+  $("#hero-more").addEventListener("click", (event) => { event.preventDefault(); chooseRegion(store.get("region", "대구"), { go: "explore" }); });
   addEventListener("regionpicked", drawRegion);
+  addEventListener("hashchange", () => showView(true));
 
-  // 여행지 화면은 처음 보일 때 차례로 펼쳐지고, 왼쪽 메뉴는 보고 있는 화면을 표시합니다.
+  // 첫 화면은 열릴 때 차례로 펼쳐집니다.
   if (!calm) document.documentElement.classList.add("motion");
   new IntersectionObserver((entries, observer) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); observer.disconnect(); } }), { threshold: .12 }).observe($("#destination"));
-  const links = [...document.querySelectorAll('.rail a[href^="#"]')];
-  const spy = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) links.forEach((a) => a.classList.toggle("on", a.hash === `#${e.target.id}`)); }), { rootMargin: "-45% 0px -50%" });
-  links.forEach((a) => spy.observe($(a.hash)));
-
   drawRegion(); drawCards(); setupTrip(); drawTrip(); setupPlayer(); drawPlayer();
   setupMap().then(drawRegion);
+  showView(false);
 }
 setup();
