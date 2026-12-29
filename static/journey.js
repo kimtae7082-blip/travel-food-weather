@@ -55,7 +55,7 @@ function drawRegion() {
   $("#hero-city").textContent = r.city;
   $("#hero-region").textContent = r.city === name ? "대한민국" : name;
   $("#hero-line").textContent = r.theme;
-  swap($("#hero-image"), `/static/images/oil/${r.code}.webp`, `${name}의 풍경을 유화처럼 그린 일러스트`, token);
+  swap($("#hero-image"), `/static/images/oil/${r.code}.webp`, `${name}의 명소와 풍경을 담은 그림`, token);
   $("#player-image").src = `/static/images/oil/${r.code}-s.webp`;
 
   const picks = [name, ...POPULAR.filter((n) => n !== name)].slice(0, 3);
